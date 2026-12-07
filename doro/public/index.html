@@ -1,0 +1,294 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>一番賞 3D 模擬器｜Ichiban Kuji Simulator</title>
+  <link rel="stylesheet" href="/styles.css" />
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Header -->
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-badge">一番くじ</div>
+        <div class="brand-text">
+          <h1>一番賞 3D 模擬器</h1>
+          <span class="subtitle" id="pool-title-header">載入中...</span>
+        </div>
+      </div>
+
+      <div class="topbar-stats">
+        <div class="stat-pill">
+          <span class="stat-label">剩餘籤數</span>
+          <strong class="stat-value" id="remaining-counter">80 / 80</strong>
+        </div>
+        <div class="stat-pill lastone-pill" id="lastone-status-pill">
+          <span class="stat-label">最後賞</span>
+          <strong class="stat-value" id="lastone-status-text">尚未抽出</strong>
+        </div>
+      </div>
+
+      <div class="topbar-actions">
+        <button class="btn btn-primary" id="btn-open-import">
+          <span>🌐 匯入卡池 (URL)</span>
+        </button>
+        <button class="btn btn-secondary" id="btn-reset-box" title="洗牌並重置目前卡池">
+          <span>🔄 重置籤箱</span>
+        </button>
+        <button class="btn btn-icon" id="btn-toggle-sound" title="切換音效">
+          🔊
+        </button>
+      </div>
+    </header>
+
+    <!-- Main Workspace -->
+    <main class="main-grid">
+      <!-- Left: Three.js 3D Stage -->
+      <section class="stage-panel">
+        <div id="three-container" class="three-container"></div>
+
+        <!-- Top Stage Overlay Info -->
+        <div class="stage-top-hud">
+          <div class="stage-hint" id="stage-hint">
+            點擊畫面中的立體籤紙選擇號碼，或使用下方抽獎按鈕
+          </div>
+          <div class="camera-presets" id="camera-presets">
+            <button class="chip active" data-cam="overview">全景籤桌</button>
+            <button class="chip" data-cam="box">抽獎箱視角</button>
+          </div>
+        </div>
+
+        <!-- Tear Interaction HUD (shown during peel phase) -->
+        <div class="tear-hud hidden" id="tear-hud">
+          <div class="tear-ticket-label" id="tear-ticket-label">第 #01 號籤</div>
+          <div class="tear-instruction">
+            按住籤紙 <strong>向右拖曳</strong> 撕開封條（也可以直接點擊「一鍵撕開」）
+          </div>
+          <div class="tear-progress-wrap">
+            <div class="tear-progress-bar" id="tear-progress-bar"></div>
+          </div>
+          <div class="tear-actions">
+            <button class="btn btn-ghost" id="btn-cancel-tear">🔄 更換其他籤紙</button>
+            <button class="btn btn-gold" id="btn-auto-tear">⚡ 一鍵撕開</button>
+            <button class="btn btn-ghost hidden" id="btn-next-ticket">繼續下一張 ▶</button>
+          </div>
+        </div>
+
+        <!-- Reveal Banner Overlay -->
+        <div class="reveal-card hidden" id="reveal-card">
+          <div class="reveal-card-inner">
+            <div class="reveal-badge" id="reveal-rank">A賞</div>
+            <img class="reveal-img hidden" id="reveal-img" alt="Prize" />
+            <div class="reveal-info">
+              <div class="reveal-sub" id="reveal-ticket-no">#01 號籤中獎！</div>
+              <h2 class="reveal-name" id="reveal-name">獎品名稱</h2>
+              <div class="reveal-lastone-bonus hidden" id="reveal-lastone-bonus">
+                ✨ 恭喜獲得最後一抽額外大獎：<strong>Last One賞</strong>！
+              </div>
+            </div>
+            <button class="btn btn-primary" id="btn-close-reveal">確認並繼續</button>
+          </div>
+        </div>
+
+        <!-- Multi-draw Summary Modal inside stage -->
+        <div class="multi-summary hidden" id="multi-summary">
+          <div class="multi-summary-header">
+            <h3>🎉 連抽結果一覽</h3>
+            <button class="btn btn-ghost" id="btn-close-multi">關閉</button>
+          </div>
+          <div class="multi-summary-grid" id="multi-summary-grid"></div>
+        </div>
+
+        <!-- Bottom Action Dock -->
+        <div class="action-dock" id="action-dock">
+          <button class="btn btn-draw btn-draw-1" id="btn-draw-1">
+            <span class="draw-title">🎲 隨機 1 抽</span>
+            <span class="draw-sub">拉近並親自撕開</span>
+          </button>
+          <button class="btn btn-draw btn-draw-5" id="btn-draw-5">
+            <span class="draw-title">⚡ 快速 5 連抽</span>
+            <span class="draw-sub">連續開籤動畫</span>
+          </button>
+          <button class="btn btn-draw btn-draw-10" id="btn-draw-10">
+            <span class="draw-title">🔥 10 連抽</span>
+            <span class="draw-sub">豪華連開</span>
+          </button>
+          <button class="btn btn-secondary" id="btn-draw-all" title="包箱把剩下的籤全抽完">
+            📦 全包剩餘籤
+          </button>
+        </div>
+      </section>
+
+      <!-- Right Sidebar: Pool Info & History -->
+      <aside class="sidebar">
+        <div class="sidebar-tabs">
+          <button class="tab-btn active" data-tab="pool">🎁 卡池配率</button>
+          <button class="tab-btn" data-tab="history">📜 抽獎紀錄 <span id="history-count-badge">0</span></button>
+        </div>
+
+        <!-- Pool Tab -->
+        <div class="tab-content active" id="tab-pool">
+          <div class="pool-meta-box">
+            <div class="pool-meta-top">
+              <div style="flex:1;min-width:0;">
+                <h2 id="sidebar-pool-title">卡池名稱</h2>
+                <input type="text" id="edit-pool-title-input" class="edit-pool-title-input hidden" placeholder="輸入卡池名稱" />
+                <a id="sidebar-pool-source" class="source-link hidden" target="_blank" rel="noopener noreferrer">查看原始網址 ↗</a>
+              </div>
+              <div class="pool-meta-actions">
+                <button class="btn btn-small btn-secondary" id="btn-open-sync" title="從另一個網址或截圖同步各賞實際剩餘籤數">📊 同步籤數</button>
+                <button class="btn btn-small btn-secondary" id="btn-toggle-edit">✏️ 編輯配率</button>
+              </div>
+            </div>
+            <div class="estimated-notice hidden" id="estimated-notice">
+              ⚠️ 原始網頁未標示詳細配率，系統已自動推估為標準 80 抽配率，可點「編輯配率」自由微調。
+            </div>
+          </div>
+
+          <div class="prize-list" id="prize-list"></div>
+
+          <!-- Edit Mode Footer -->
+          <div class="edit-footer hidden" id="edit-footer">
+            <div class="edit-footer-left">
+              <button class="btn btn-small btn-secondary" id="btn-add-prize">＋ 一般獎項</button>
+              <button class="btn btn-small btn-lastone" id="btn-add-lastone">👑 自訂最後賞</button>
+            </div>
+            <button class="btn btn-small btn-primary" id="btn-apply-edit">💾 套用並重置</button>
+          </div>
+        </div>
+
+        <!-- History Tab -->
+        <div class="tab-content" id="tab-history">
+          <div class="history-summary" id="history-summary">
+            <span>已抽：<strong>0</strong> 抽</span>
+            <span>上位賞 (A/B/C/SP)：<strong>0</strong> 個</span>
+          </div>
+          <div class="history-list" id="history-list">
+            <div class="empty-state">尚未開始抽獎，點擊 3D 籤紙或下方抽獎按鈕開始體驗！</div>
+          </div>
+        </div>
+      </aside>
+    </main>
+  </div>
+
+  <!-- Import Pool Modal -->
+  <div class="modal-backdrop hidden" id="import-modal">
+    <div class="modal-dialog">
+      <div class="modal-header">
+        <h2>🌐 匯入一番賞卡池</h2>
+        <button class="btn btn-icon" id="btn-close-import">✕</button>
+      </div>
+
+      <div class="modal-tabs">
+        <button class="modal-tab active" data-import-tab="url">網址抓卡池</button>
+        <button class="modal-tab" data-import-tab="sync">📊 同步實際籤數 (網址/圖片)</button>
+        <button class="modal-tab" data-import-tab="text">貼上文字匯入</button>
+        <button class="modal-tab" data-import-tab="saved">已儲存卡池</button>
+      </div>
+
+      <div class="modal-body">
+        <!-- URL Import Pane -->
+        <div class="import-pane active" id="import-pane-url">
+          <p class="help-text">
+            可<strong>一次輸入兩個網址</strong>：網址 1 抓取獎品名稱與圖片（如 <code>1kuji.com</code> / 玩具人），網址 2（選填）抓取各賞<strong>總籤數</strong>（如 <code>1/2</code> 會取總數 <code>2</code>），系統將自動合併為完整卡池！
+          </p>
+          <div class="sync-section">
+            <label class="sync-label">網址 1：獎品內容與圖片網址（必填）</label>
+            <input type="url" id="import-url-input" class="text-title-input" style="margin-bottom:0;" placeholder="https://1kuji.com/products/..." />
+          </div>
+          <div class="sync-section">
+            <label class="sync-label">網址 2：各賞總籤數網址（選填，留空則自動推估 80 抽配率）</label>
+            <input type="url" id="import-url2-input" class="text-title-input" style="margin-bottom:0;" placeholder="https://...（貼上含有各賞總籤數的網頁）" />
+          </div>
+          <div class="modal-footer-row">
+            <button class="btn btn-primary" id="btn-fetch-url">🚀 抓取並載入卡池</button>
+          </div>
+          <div class="import-status hidden" id="import-status"></div>
+
+          <div class="presets-quick">
+            <h4>✨ 快速測試示範卡池（免網址一鍵載入）</h4>
+            <div class="preset-buttons" id="preset-buttons"></div>
+          </div>
+        </div>
+
+        <!-- Sync Actual Counts Pane (URL #2 or Screenshot OCR) -->
+        <div class="import-pane" id="import-pane-sync">
+          <p class="help-text">
+            保留目前卡池的<strong>獎品名稱與圖片</strong>，從「另一個網址」或「配率截圖 (OCR)」辨識並更新各賞的<strong>總籤數</strong>（例如 <code>1/2</code> 或 <code>0/3</code> 會自動辨識分母總數 <code>2</code>、<code>3</code>）。
+          </p>
+
+          <div class="sync-section">
+            <label class="sync-label">方法一：從另一個網址抓取各賞總籤數</label>
+            <div class="url-input-row">
+              <input type="url" id="sync-counts-url-input" placeholder="貼上含有各賞總籤數（如 A賞 1/2、B賞 總數3）的網頁網址..." />
+              <button class="btn btn-secondary" id="btn-sync-counts-url">抓取總數</button>
+            </div>
+          </div>
+
+          <div class="sync-section">
+            <label class="sync-label">方法二：上傳或直接 <code>Ctrl + V</code> 貼上截圖進行圖片辨識 (OCR)</label>
+            <div class="ocr-dropzone" id="ocr-dropzone" tabindex="0">
+              <div class="ocr-drop-text">
+                <strong>📷 點擊上傳截圖、拖曳圖片至此，或直接按 Ctrl+V 貼上畫面截圖</strong>
+                <span>支援「A賞 1/2」「B賞 0/3」「C賞 總數5」等，會自動取出每個賞的總籤數</span>
+              </div>
+              <input type="file" id="ocr-file-input" accept="image/*" hidden />
+            </div>
+          </div>
+
+          <div class="import-status hidden" id="sync-status"></div>
+
+          <!-- Preview Recognized Counts -->
+          <div class="sync-preview-wrap hidden" id="sync-preview-wrap">
+            <div class="sync-preview-header">
+              <h4>各賞總籤數預覽（可於右側手動微調）</h4>
+              <button class="btn btn-small btn-primary" id="btn-apply-sync-counts">✅ 套用到目前卡池</button>
+            </div>
+            <div class="sync-preview-list" id="sync-preview-list"></div>
+            <details class="sync-raw-details hidden" id="sync-raw-details">
+              <summary>查看圖片 OCR 原始辨識文字</summary>
+              <pre id="sync-raw-text"></pre>
+            </details>
+          </div>
+        </div>
+
+        <!-- Text Import Pane -->
+        <div class="import-pane" id="import-pane-text">
+          <p class="help-text">
+            若目標網站有防爬蟲或需登入，可以直接複製網頁上的獎項文字貼在下方（每行一個獎項）：
+          </p>
+          <input type="text" id="import-text-title" class="text-title-input" placeholder="卡池名稱（例如：七龍珠 EX 激戰）" />
+          <textarea id="import-text-area" rows="8" placeholder="A賞 超級賽亞人孫悟空 MASTERLISE x2
+B賞 達爾 MASTERLISE x2
+C賞 比克公仔 x3
+D賞 壓克力立牌 x15
+E賞 造型毛巾 x28
+F賞 資料夾貼紙組 x30
+最後賞 黃金神龍 模型"></textarea>
+          <div class="modal-footer-row">
+            <button class="btn btn-primary" id="btn-parse-text">解析並載入卡池</button>
+          </div>
+          <div class="import-status hidden" id="import-text-status"></div>
+        </div>
+
+        <!-- Saved Pools Pane -->
+        <div class="import-pane" id="import-pane-saved">
+          <p class="help-text">您曾經匯入或儲存的卡池（自動保存於瀏覽器本機）：</p>
+          <div class="saved-pools-list" id="saved-pools-list"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="/app.js"></script>
+</body>
+</html>
